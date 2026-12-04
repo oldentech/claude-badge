@@ -533,9 +533,16 @@ final class Controller: NSObject, NSWindowDelegate, NSMenuDelegate {
     // MARK: Window tracking
 
     /// Frontmost normal window (layer 0) of the active app, in CoreGraphics coordinates.
+    /// Sheets and dialogs (e.g. a save panel) are windows of the same app that lie inside one
+    /// of its larger windows further back; they are skipped, so the badge stays on the window.
     private func frontWindowBounds() -> CGRect? {
         guard let pid else { return nil }
-        return Controller.visibleWindows().first { $0.pid == pid }?.bounds
+        let own = Controller.visibleWindows().filter { $0.pid == pid }.map(\.bounds)  // front to back
+        for (i, bounds) in own.enumerated()
+        where !own[(i + 1)...].contains(where: { $0 != bounds && $0.contains(bounds) }) {
+            return bounds
+        }
+        return own.first
     }
 
     /// Visible normal windows (layer 0, at least 200 × 150) on the current Space, front to back.

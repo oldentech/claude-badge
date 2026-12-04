@@ -11,7 +11,7 @@ set -euo pipefail
 SRC_DIR="${0:A:h}"
 DEST_DIR="${1:-$SRC_DIR/build}"
 APP_NAME="Claude Badge.app"
-VERSION="0.3.0"
+VERSION="0.3.1"
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
