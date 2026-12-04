@@ -779,12 +779,18 @@ final class Controller: NSObject, NSWindowDelegate, NSMenuDelegate {
         menu.addItem(withTitle: "Open Configuration…", action: #selector(openConfig), keyEquivalent: "").target = self
         let login = menu.addItem(withTitle: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
         login.target = self
-        switch SMAppService.mainApp.status {
-        case .enabled: login.state = .on
-        case .requiresApproval:
-            login.state = .mixed
-            login.title = "Launch at Login (allow in System Settings…)"
-        default: login.state = .off
+        if Controller.installedByHomebrew {
+            // The app path changes with every brew upgrade, which would orphan a login item.
+            login.title = "Launch at Login: brew services start claude-badge"
+            login.action = nil
+        } else {
+            switch SMAppService.mainApp.status {
+            case .enabled: login.state = .on
+            case .requiresApproval:
+                login.state = .mixed
+                login.title = "Launch at Login (allow in System Settings…)"
+            default: login.state = .off
+            }
         }
         let menuBar = menu.addItem(withTitle: "Show in Menu Bar", action: #selector(toggleMenuBar), keyEquivalent: "")
         menuBar.target = self
@@ -829,6 +835,11 @@ final class Controller: NSObject, NSWindowDelegate, NSMenuDelegate {
             }
         }
         NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    /// Installed by the Homebrew formula: the bundle lives in a versioned Cellar folder.
+    private static var installedByHomebrew: Bool {
+        Bundle.main.bundleURL.resolvingSymlinksInPath().path.contains("/Cellar/claude-badge/")
     }
 
     @objc private func toggleLogin() {

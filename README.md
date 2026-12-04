@@ -37,7 +37,20 @@
 
 ## Installation
 
-Claude Badge is installed from source in the Terminal. It takes about a minute.
+Claude Badge is always built from source on your Mac. Homebrew does that for you; without Homebrew, the install script does. Either way it takes about a minute.
+
+### With Homebrew (recommended)
+
+```sh
+brew install oldentech/tap/claude-badge
+brew services start claude-badge
+```
+
+`brew services start` launches Claude Badge now and at every login. Switch to Claude Desktop: the badge appears centered in the title bar. Update with `brew upgrade claude-badge`, remove it with `brew services stop claude-badge && brew uninstall claude-badge`. The configuration file is created the first time you choose **Open Configuration…** in the badge menu.
+
+With a Homebrew installation, use `brew services` instead of the menu item **Launch at Login**: Homebrew moves the app to a new folder on every upgrade, which would leave a stale login item behind. The menu item shows this hint instead of a checkbox.
+
+### From source, without Homebrew
 
 **1. Install the Xcode Command Line Tools** (skip this if `swiftc --version` already works):
 
@@ -70,6 +83,8 @@ The installer:
 **5. Optional: start it automatically.** Right-click the badge and enable **Launch at Login**.
 
 To update later, run `git pull` and then `./install.sh` again. Your configuration and badge positions are kept.
+
+If you use **Center on Active Pane**, switch **Claude Badge** off and on again in **System Settings > Privacy & Security > Accessibility** after every update (`./install.sh` or `brew upgrade`): the permission belongs to the previous build.
 
 ## Configuration
 
@@ -155,6 +170,8 @@ Claude Badge has no Dock icon. To quit it, choose **Quit Claude Badge** from the
 - The app makes no network connections and collects no data.
 
 ## Uninstall
+
+Installed with Homebrew: `brew services stop claude-badge && brew uninstall claude-badge`. Installed from source:
 
 ```sh
 ./uninstall.sh           # removes the app and its saved badge positions
