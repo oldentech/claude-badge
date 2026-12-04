@@ -1,6 +1,6 @@
 # Claude Badge: see which Claude Desktop profile you are in (macOS)
 
-**Claude Badge is a small, free, open-source macOS app that shows a colored name badge in the title bar of Claude Desktop and in the macOS menu bar.** If you run several Claude Desktop apps side by side (for example a personal and a work account, or one profile per client), the badge tells you at a glance which account the window in front of you belongs to. It is written in Swift (AppKit), has no dependencies, needs no Accessibility permission and makes no network requests.
+**Claude Badge is a small, free, open-source macOS app that shows a colored name badge in the title bar of Claude Desktop and in the macOS menu bar.** If you run several Claude Desktop apps side by side (for example a personal and a work account, or one profile per client), the badge tells you at a glance which account the window in front of you belongs to. It is written in Swift (AppKit), has no dependencies, needs no Accessibility permission for its default behavior and makes no network requests.
 
 ![Three Claude Desktop windows, each with a colored badge centered in the title bar: Claude Personal (orange), Claude Work (blue), Claude Client (green)](docs/preview.svg)
 
@@ -22,12 +22,13 @@
 
 - **Colored badge per app or profile.** Each configured app gets its own name and color, for example "Claude Personal" in orange and "Claude Work" in blue.
 - **Centered in the title bar by default.** It stays centered when you resize the window.
+- **Optional: centered on the pane you work in.** With **Center on Active Pane** turned on, the badge sits over the artifact panel when one is open, otherwise over the area right of the sidebar, and follows when you open, close or resize panes. This option needs Accessibility permission; see [Center on Active Pane](#center-on-active-pane).
 - **Shows only when it matters.** The badge appears with a short glow when you switch to a configured app and hides when another app comes to the front.
 - **Menu bar pill.** While a Claude Desktop window is open, a pill in the same color shows its name in the menu bar, even when another app is in front. Click it to bring that app to the front or to open the settings menu.
 - **Drag it anywhere.** Drop it near the center and it snaps back to the center. Drop it elsewhere and it keeps its distance to the nearer window edge. It never slides out of the window.
-- **No Accessibility permission, no network.** Window positions come from a public macOS API that needs no special rights.
+- **No Accessibility permission by default, no network.** Window positions come from a public macOS API that needs no special rights. Only the optional **Center on Active Pane** asks for Accessibility permission.
 - **Works with any macOS app,** not only Claude Desktop. You choose the apps by bundle ID.
-- **Tiny and auditable.** About 550 lines of Swift in a single file, built locally with `swiftc`. No Xcode project, no third-party code.
+- **Tiny and auditable.** About 850 lines of Swift in a single file, built locally with `swiftc`. No Xcode project, no third-party code.
 
 ## Requirements
 
@@ -117,10 +118,29 @@ After editing the file, right-click the badge and choose **Reload Configuration*
 | Move or resize the window      | Badge hides while the window moves, reappears when it rests    |
 | Drag the badge                 | New position is saved per app                                  |
 | Drop it near the window center | It snaps to the exact center                                   |
-| Right-click the badge          | Reset Position, Reload Configuration, Open Configuration, Launch at Login, Show in Menu Bar, Quit |
+| Right-click the badge          | Reset Position, Reload Configuration, Open Configuration, Launch at Login, Show in Menu Bar, Center on Active Pane, Quit |
 | Click the menu bar pill        | Show the app, plus the same menu as the badge                  |
 
 **Menu bar pill.** The pill shows the configured app you used last, as long as it has a visible window on the current Space. When that window closes, the pill switches to another configured app with an open window, or disappears if there is none. Turn it off with **Show in Menu Bar** in either menu.
+
+### Center on Active Pane
+
+By default a centered badge sits in the middle of the window. In Claude Desktop the window is often split into a sidebar, the chat and an artifact or code panel, and the window center then lands somewhere in between. With **Center on Active Pane** the centered badge moves over the pane you work in:
+
+| Layout                                   | Badge is centered over                       |
+|------------------------------------------|----------------------------------------------|
+| Sidebar, chat and artifact panel         | the artifact panel                           |
+| Chat and artifact panel, sidebar closed  | the artifact panel                           |
+| Sidebar and chat                         | the chat area right of the sidebar           |
+| Sidebar and artifact only                | the artifact area right of the sidebar       |
+
+It follows when you open or close panels and when you drag a divider. Turning the option on moves the badge of the app in front back to the center. A badge you drag to a side edge afterwards stays there.
+
+To turn it on, right-click the badge and choose **Center on Active Pane**. macOS asks for Accessibility permission: allow **Claude Badge** in **System Settings > Privacy & Security > Accessibility**. Until you do, the menu item reads "allow in System Settings…" and the badge stays in the window center.
+
+What it reads: the position and size of the panes in Claude Desktop's accessibility tree (the same information VoiceOver uses), about three times a second while a configured app is in front. It does not read chat or artifact text. If it cannot recognize the layout, for example after a Claude Desktop update changes it, the badge falls back to the window center.
+
+Because the app is signed ad hoc on your Mac, macOS ties the permission to the exact build. After `./install.sh` rebuilds the app, switch **Claude Badge** off and on again in the Accessibility list (or remove it with "–" and turn the option on again).
 
 Claude Badge has no Dock icon. To quit it, choose **Quit Claude Badge** from the menu, or run `pkill -x ClaudeBadge`.
 
@@ -130,6 +150,7 @@ Claude Badge has no Dock icon. To quit it, choose **Quit Claude Badge** from the
 - It reads the frontmost window's frame ten times per second with `CGWindowListCopyWindowInfo`. This API returns window positions and sizes without Accessibility or Screen Recording permission. Claude Badge does not read window titles or contents.
 - The menu bar pill is a standard `NSStatusItem`. Once per second Claude Badge checks which configured apps have a visible window.
 - The badge is a borderless, non-activating floating panel. It never takes keyboard focus away from the app you are using.
+- With **Center on Active Pane** on, it reads pane frames from the app's accessibility tree (`AXUIElement`) on a background queue. Chromium-based apps such as Claude Desktop expose that tree only when asked, so Claude Badge sets `AXManualAccessibility` on them.
 - Badge positions are stored per bundle ID in the app's user defaults (`de.oldentech.claude-badge`).
 - The app makes no network connections and collects no data.
 
@@ -153,6 +174,9 @@ The Xcode Command Line Tools are missing. Run `xcode-select --install`, then `./
 **The badge is in the wrong place.**
 Right-click it and choose **Reset Position**. It returns to the center of the title bar.
 
+**Center on Active Pane does nothing.**
+Check that **Claude Badge** is switched on in **System Settings > Privacy & Security > Accessibility**. After a rebuild with `./install.sh`, switch it off and on again there: the permission belongs to the previous build.
+
 **Configuration changes have no effect.**
 Validate the file with `python3 -m json.tool ~/.config/claude-badge/variants.json`. Errors are logged; view them with:
 
@@ -169,7 +193,7 @@ Install Claude Badge and give each Claude Desktop app a name and a color in `var
 Claude Desktop itself runs one account per app. Some people run several copies of the app, each with its own bundle ID and data folder, to keep personal, work and client accounts apart. Claude Badge does not create these copies. It labels them so you do not mix them up.
 
 ### Does Claude Badge need Accessibility or Screen Recording permission?
-No. It only reads window frames with `CGWindowListCopyWindowInfo`, which macOS allows without extra permissions.
+Not by default. It reads window frames with `CGWindowListCopyWindowInfo`, which macOS allows without extra permissions. Only the optional **Center on Active Pane** needs Accessibility permission, to find the panes inside the window. Screen Recording is never needed.
 
 ### Does Claude Badge send any data?
 No. It makes no network requests. Everything stays on your Mac.

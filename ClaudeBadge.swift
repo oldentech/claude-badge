@@ -12,6 +12,9 @@
 //
 // Needs no Accessibility permission: window frames come from CGWindowListCopyWindowInfo,
 // which reports window bounds without special privileges. No network access.
+// Optional "Center on Active Pane": with Accessibility permission, a centered badge sits
+// over the pane you work in (artifact panel, or the area right of the sidebar) instead of
+// the window center. Off by default; without the permission nothing changes.
 //
 // Configuration: ~/.config/claude-badge/variants.json
 //   { "variants": [ { "bundleId": "com.anthropic.claudefordesktop",
@@ -183,6 +186,153 @@ enum MenuBarPill {
     }
 }
 
+// MARK: - Pane locator (optional, needs Accessibility permission)
+
+/// Finds the horizontal range of the pane you mainly work in, inside a Claude Desktop window:
+/// the panel on the right (artifact, code) if one is open, otherwise the main area right of the
+/// sidebar. Reads the app's accessibility tree; returns nil whenever it cannot tell, so the
+/// caller falls back to the window center. Works on a private queue: accessibility calls are
+/// synchronous requests to the other app and must not block the main thread.
+final class PaneLocator {
+    /// Pane range relative to the window's left edge, valid for a window of this width.
+    struct Pane: Equatable {
+        let minX: CGFloat
+        let maxX: CGFloat
+        let windowWidth: CGFloat
+        var midX: CGFloat { (minX + maxX) / 2 }
+    }
+
+    private let queue = DispatchQueue(label: "de.oldentech.claude-badge.pane-locator")
+    /// Main thread only: a lookup is running.
+    private var busy = false
+    /// Queue only: apps already asked to expose their web content tree.
+    private var enabledPIDs = Set<pid_t>()
+    /// Queue only: the main-area element found last, re-used while it still fits the window.
+    private var cachedPrimary: (pid: pid_t, element: AXUIElement)?
+
+    /// Upper bounds, so a huge or unusual tree can never stall the lookup.
+    private static let maxDepth = 40
+    private static let maxVisits = 600
+    /// DOM class Claude Desktop gives its main area (everything right of the sidebar).
+    private static let primaryClass = "dframe-pane-primary"
+
+    static var isTrusted: Bool { AXIsProcessTrusted() }
+
+    /// Looks up the pane of the window with `bounds` (CoreGraphics coordinates) of app `pid`
+    /// and calls `completion` on the main thread. Skipped while a lookup is still running.
+    func locate(pid: pid_t, bounds: CGRect, completion: @escaping (Pane?) -> Void) {
+        guard !busy else { return }
+        busy = true
+        queue.async {
+            let pane = self.find(pid: pid, bounds: bounds)
+            DispatchQueue.main.async {
+                self.busy = false
+                completion(pane)
+            }
+        }
+    }
+
+    func forget() {
+        queue.async { self.cachedPrimary = nil }
+    }
+
+    private func find(pid: pid_t, bounds: CGRect) -> Pane? {
+        guard PaneLocator.isTrusted else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        if enabledPIDs.insert(pid).inserted {
+            // Chromium-based apps such as Claude Desktop build their web accessibility tree
+            // only when an assistive app asks for it.
+            AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        }
+
+        let window = bounds.insetBy(dx: -2, dy: -2)
+        var primary: AXUIElement?
+        if let cached = cachedPrimary, cached.pid == pid,
+           let f = PaneLocator.frame(cached.element), f.width > 0, window.contains(f) {
+            primary = cached.element
+        } else {
+            cachedPrimary = nil
+            let windows = PaneLocator.value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
+            if let axWindow = windows.first(where: { PaneLocator.frame($0).map { PaneLocator.same($0, bounds) } ?? false }) {
+                var visits = 0
+                primary = PaneLocator.search(axWindow, depth: 0, visits: &visits, bounds: bounds) {
+                    PaneLocator.classes($0).contains(PaneLocator.primaryClass)
+                }
+            }
+            if let primary { cachedPrimary = (pid, primary) }
+        }
+        guard let primary, let primaryFrame = PaneLocator.frame(primary) else { return nil }
+
+        // A region that starts clearly right of the main area's left edge is a side panel
+        // (artifact, code, file viewer). The search stops at the first, outermost one.
+        var visits = 0
+        var panel: AXUIElement?
+        for child in PaneLocator.children(primary) {
+            panel = PaneLocator.search(child, depth: 0, visits: &visits, bounds: bounds) { element in
+                guard PaneLocator.value(element, kAXSubroleAttribute) as? String == "AXLandmarkRegion",
+                      let f = PaneLocator.frame(element)
+                else { return false }
+                return f.minX > primaryFrame.minX + 100 && f.width >= 200
+            }
+            if panel != nil { break }
+        }
+        let target = panel.flatMap(PaneLocator.frame) ?? primaryFrame
+        let minX = max(target.minX, bounds.minX), maxX = min(target.maxX, bounds.maxX)
+        guard maxX - minX >= 100 else { return nil }
+        return Pane(minX: minX - bounds.minX, maxX: maxX - bounds.minX, windowWidth: bounds.width)
+    }
+
+    /// Depth-first search that only enters elements spanning most of the window height:
+    /// the panes do, while messages, toolbars and buttons do not.
+    private static func search(_ element: AXUIElement, depth: Int, visits: inout Int, bounds: CGRect,
+                               match: (AXUIElement) -> Bool) -> AXUIElement? {
+        visits += 1
+        guard depth <= maxDepth, visits <= maxVisits, let f = frame(element),
+              f.height >= bounds.height * 0.5, f.width >= 100
+        else { return nil }
+        if match(element) { return element }
+        // The chat message list holds no panes.
+        if value(element, kAXSubroleAttribute) as? String == "AXApplicationGroup" { return nil }
+        for child in children(element) {
+            if let found = search(child, depth: depth + 1, visits: &visits, bounds: bounds, match: match) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    private static func value(_ element: AXUIElement, _ attribute: String) -> AnyObject? {
+        var result: AnyObject?
+        return AXUIElementCopyAttributeValue(element, attribute as CFString, &result) == .success ? result : nil
+    }
+
+    private static func children(_ element: AXUIElement) -> [AXUIElement] {
+        value(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+    }
+
+    private static func classes(_ element: AXUIElement) -> [String] {
+        value(element, "AXDOMClassList") as? [String] ?? []
+    }
+
+    /// Element frame in global top-left coordinates, the same space as CGWindowList bounds.
+    private static func frame(_ element: AXUIElement) -> CGRect? {
+        guard let p = value(element, kAXPositionAttribute), let s = value(element, kAXSizeAttribute),
+              CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID()
+        else { return nil }
+        var origin = CGPoint.zero, size = CGSize.zero
+        guard AXValueGetValue(p as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(s as! AXValue, .cgSize, &size)
+        else { return nil }
+        return CGRect(origin: origin, size: size)
+    }
+
+    private static func same(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2
+            && abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
+    }
+}
+
 // MARK: - Controller
 
 final class Controller: NSObject, NSWindowDelegate, NSMenuDelegate {
@@ -205,6 +355,27 @@ final class Controller: NSObject, NSWindowDelegate, NSMenuDelegate {
 
     private var pid: pid_t?
     private var lastBounds: CGRect?
+
+    // Center on Active Pane (optional, needs Accessibility permission).
+    private let paneLocator = PaneLocator()
+    /// Last pane found per app process, relative to its window.
+    private var panes: [pid_t: PaneLocator.Pane] = [:]
+    private var lastPaneLookup: TimeInterval = 0
+    /// Moves of the badge before this time are ours (animations), not drags by the user.
+    private var ignoreMovesUntil: TimeInterval = 0
+    private static let centerOnPaneKey = "centerOnPane"
+    private var centerOnPane: Bool {
+        get { UserDefaults.standard.bool(forKey: Controller.centerOnPaneKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Controller.centerOnPaneKey) }
+    }
+
+    /// Where a centered badge is centered: the active pane if known, else the window center.
+    private func centerX(in bounds: CGRect) -> CGFloat {
+        guard centerOnPane, let pid, let pane = panes[pid], abs(pane.windowWidth - bounds.width) < 1,
+              PaneLocator.isTrusted
+        else { return bounds.midX }
+        return bounds.minX + pane.midX
+    }
     /// Monotonic time (system uptime) of the last window frame change.
     private var lastChange: TimeInterval = 0
     /// Set while the user drags the badge; the drop is handled in tick().
@@ -254,10 +425,10 @@ final class Controller: NSObject, NSWindowDelegate, NSMenuDelegate {
         UserDefaults.standard.set([Double(p.dx), Double(p.dy), Double(p.anchor.rawValue)], forKey: key)
     }
 
-    /// Near the window center: snap to the center. Otherwise attach to the nearer side edge.
+    /// Near the center: snap to the center. Otherwise attach to the nearer side edge.
     private func makePlacement(left: CGFloat, top: CGFloat, width: CGFloat, in bounds: CGRect) -> Placement {
         let dy = max(0, top - bounds.minY)
-        let fromCenter = left + width / 2 - bounds.midX
+        let fromCenter = left + width / 2 - centerX(in: bounds)
         if abs(fromCenter) <= Controller.centerSnap {
             return Placement(dx: 0, dy: dy, anchor: .center)
         }
@@ -399,6 +570,7 @@ final class Controller: NSObject, NSWindowDelegate, NSMenuDelegate {
             hide()
             return
         }
+        lookUpPane(in: bounds)
         if bounds != lastBounds {
             // Window is moving or resizing: hide instead of chasing it.
             lastBounds = bounds
@@ -415,9 +587,29 @@ final class Controller: NSObject, NSWindowDelegate, NSMenuDelegate {
         }
     }
 
+    /// Asks for the active pane about three times a second and moves a visible badge along
+    /// when it changes, e.g. when the artifact panel opens or a divider is dragged.
+    private func lookUpPane(in bounds: CGRect) {
+        guard centerOnPane, let pid, !userDragging, PaneLocator.isTrusted else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastPaneLookup >= 0.3 else { return }
+        lastPaneLookup = now
+        paneLocator.locate(pid: pid, bounds: bounds) { [weak self] pane in
+            // A failed lookup (timeout, window in motion) keeps the last pane instead of
+            // letting the badge jump to the window center and back.
+            guard let self, let pane, self.pid == pid, self.centerOnPane, self.panes[pid] != pane else { return }
+            self.panes[pid] = pane
+            // Only a centered badge follows the pane; a hidden one picks it up when shown.
+            if self.placement.anchor == .center, self.panel.isVisible, !self.userDragging,
+               let current = self.lastBounds, current == bounds {
+                self.show(at: current, pulse: false, animated: true)
+            }
+        }
+    }
+
     // MARK: Showing
 
-    private func show(at bounds: CGRect, pulse: Bool) {
+    private func show(at bounds: CGRect, pulse: Bool, animated: Bool = false) {
         let size = panel.frame.size
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         let p = placement
@@ -425,7 +617,7 @@ final class Controller: NSObject, NSWindowDelegate, NSMenuDelegate {
         switch p.anchor {
         case .left: cgX = bounds.minX + p.dx
         case .right: cgX = bounds.maxX - p.dx - size.width
-        case .center: cgX = bounds.midX + p.dx - size.width / 2
+        case .center: cgX = centerX(in: bounds) + p.dx - size.width / 2
         }
         var cgY = bounds.minY + p.dy
 
@@ -434,11 +626,23 @@ final class Controller: NSObject, NSWindowDelegate, NSMenuDelegate {
         cgX = min(max(cgX, bounds.minX + m), max(bounds.minX + m, bounds.maxX - m - size.width))
         cgY = min(max(cgY, bounds.minY + m), max(bounds.minY + m, bounds.maxY - m - size.height))
 
+        let origin = NSPoint(x: cgX, y: primaryHeight - (cgY + size.height))
+        let wasVisible = panel.isVisible && panel.alphaValue > 0
+        if animated, wasVisible {
+            // Slide to the new pane. The mouse may be down meanwhile (the user drags a divider
+            // in Claude), so the moves during the slide must not count as a drag of the badge.
+            ignoreMovesUntil = ProcessInfo.processInfo.systemUptime + 0.4
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.2
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                panel.animator().setFrame(NSRect(origin: origin, size: size), display: true)
+            }
+            return
+        }
         isProgrammaticMove = true
-        panel.setFrameOrigin(NSPoint(x: cgX, y: primaryHeight - (cgY + size.height)))
+        panel.setFrameOrigin(origin)
         isProgrammaticMove = false
 
-        let wasVisible = panel.isVisible && panel.alphaValue > 0
         panel.orderFrontRegardless()
         if !wasVisible {
             panel.alphaValue = 0
@@ -458,7 +662,8 @@ final class Controller: NSObject, NSWindowDelegate, NSMenuDelegate {
 
     func windowDidMove(_ notification: Notification) {
         // Only real drags count; moves by the system (e.g. a display disconnects) are ignored.
-        guard !isProgrammaticMove, NSEvent.pressedMouseButtons & 1 != 0, let bounds = lastBounds else { return }
+        guard !isProgrammaticMove, ProcessInfo.processInfo.systemUptime >= ignoreMovesUntil,
+              NSEvent.pressedMouseButtons & 1 != 0, let bounds = lastBounds else { return }
         userDragging = true
         storePanelPlacement(in: bounds)
     }
@@ -527,6 +732,33 @@ final class Controller: NSObject, NSWindowDelegate, NSMenuDelegate {
         }
     }
 
+    @objc private func toggleCenterOnPane() {
+        if centerOnPane, !PaneLocator.isTrusted {
+            // Switched on but not allowed yet: only the user can allow it in System Settings.
+            openAccessibilitySettings()
+            return
+        }
+        centerOnPane.toggle()
+        // Turning it on means "keep it centered": drop a side-edge position of this app.
+        if centerOnPane, let key = placementKey, placement.anchor != .center {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        panes.removeAll()
+        paneLocator.forget()
+        lastPaneLookup = 0
+        if centerOnPane, !PaneLocator.isTrusted {
+            // Adds Claude Badge to the Accessibility list and offers to open System Settings.
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        }
+        if let bounds = lastBounds, panel.isVisible { show(at: bounds, pulse: false) }
+    }
+
+    private func openAccessibilitySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     @objc private func toggleMenuBar() {
         showMenuBar.toggle()
         menuBarShownID = nil
@@ -557,6 +789,14 @@ final class Controller: NSObject, NSWindowDelegate, NSMenuDelegate {
         let menuBar = menu.addItem(withTitle: "Show in Menu Bar", action: #selector(toggleMenuBar), keyEquivalent: "")
         menuBar.target = self
         menuBar.state = showMenuBar ? .on : .off
+        let pane = menu.addItem(withTitle: "Center on Active Pane", action: #selector(toggleCenterOnPane), keyEquivalent: "")
+        pane.target = self
+        if centerOnPane, !PaneLocator.isTrusted {
+            pane.state = .mixed
+            pane.title = "Center on Active Pane (allow in System Settings…)"
+        } else {
+            pane.state = centerOnPane ? .on : .off
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Claude Badge", action: #selector(quit), keyEquivalent: "").target = self
     }

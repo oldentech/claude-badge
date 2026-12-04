@@ -12,24 +12,24 @@
     <rect class="win" width="260" height="240" rx="10"/>
     <path class="bar" d="M10 0h240a10 10 0 0 1 10 10v32H0V10A10 10 0 0 1 10 0z"/>
     <circle cx="16" cy="21" r="5" fill="#ff5f57"/><circle cx="32" cy="21" r="5" fill="#febc2e"/><circle cx="48" cy="21" r="5" fill="#28c840"/>
-    <rect x="72" y="8" width="116" height="26" rx="13" fill="#C74B0D" stroke="#fff" stroke-opacity=".25"/>
-    <circle cx="86" cy="21" r="3.5" fill="#fff"/><text class="label" x="96" y="25">Claude Personal</text>
+    <rect x="64" y="8" width="132" height="26" rx="13" fill="#C74B0D" stroke="#fff" stroke-opacity=".25"/>
+    <circle cx="78" cy="21" r="3.5" fill="#fff"/><text class="label" x="88" y="25" textLength="96" lengthAdjust="spacingAndGlyphs">Claude Personal</text>
     <rect class="line" x="20" y="70" width="180" height="8" rx="4"/><rect class="line" x="20" y="90" width="220" height="8" rx="4"/><rect class="line" x="20" y="110" width="140" height="8" rx="4"/>
   </g>
   <g transform="translate(310 30)">
     <rect class="win" width="260" height="240" rx="10"/>
     <path class="bar" d="M10 0h240a10 10 0 0 1 10 10v32H0V10A10 10 0 0 1 10 0z"/>
     <circle cx="16" cy="21" r="5" fill="#ff5f57"/><circle cx="32" cy="21" r="5" fill="#febc2e"/><circle cx="48" cy="21" r="5" fill="#28c840"/>
-    <rect x="81" y="8" width="98" height="26" rx="13" fill="#203B62" stroke="#fff" stroke-opacity=".25"/>
-    <circle cx="95" cy="21" r="3.5" fill="#fff"/><text class="label" x="105" y="25">Claude Work</text>
+    <rect x="74" y="8" width="112" height="26" rx="13" fill="#203B62" stroke="#fff" stroke-opacity=".25"/>
+    <circle cx="88" cy="21" r="3.5" fill="#fff"/><text class="label" x="98" y="25" textLength="76" lengthAdjust="spacingAndGlyphs">Claude Work</text>
     <rect class="line" x="20" y="70" width="200" height="8" rx="4"/><rect class="line" x="20" y="90" width="160" height="8" rx="4"/><rect class="line" x="20" y="110" width="210" height="8" rx="4"/>
   </g>
   <g transform="translate(600 30)">
     <rect class="win" width="260" height="240" rx="10"/>
     <path class="bar" d="M10 0h240a10 10 0 0 1 10 10v32H0V10A10 10 0 0 1 10 0z"/>
     <circle cx="16" cy="21" r="5" fill="#ff5f57"/><circle cx="32" cy="21" r="5" fill="#febc2e"/><circle cx="48" cy="21" r="5" fill="#28c840"/>
-    <rect x="79" y="8" width="102" height="26" rx="13" fill="#5F8966" stroke="#fff" stroke-opacity=".25"/>
-    <circle cx="93" cy="21" r="3.5" fill="#fff"/><text class="label" x="103" y="25">Claude Client</text>
+    <rect x="72" y="8" width="116" height="26" rx="13" fill="#5F8966" stroke="#fff" stroke-opacity=".25"/>
+    <circle cx="86" cy="21" r="3.5" fill="#fff"/><text class="label" x="96" y="25" textLength="80" lengthAdjust="spacingAndGlyphs">Claude Client</text>
     <rect class="line" x="20" y="70" width="150" height="8" rx="4"/><rect class="line" x="20" y="90" width="220" height="8" rx="4"/><rect class="line" x="20" y="110" width="180" height="8" rx="4"/>
   </g>
 </svg>
