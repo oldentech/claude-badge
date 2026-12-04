@@ -6,12 +6,17 @@
 #
 # The app is compiled into a temporary folder first, so a failed build never
 # removes an existing installation.
+#
+# Signing: with an "Apple Development" certificate in your keychain the app is
+# signed with it, so macOS keeps the Accessibility permission across rebuilds.
+# Without one it is signed ad hoc, and the permission must be granted again after
+# every rebuild. Override with CLAUDE_BADGE_SIGN_IDENTITY ("-" forces ad hoc).
 set -euo pipefail
 
 SRC_DIR="${0:A:h}"
 DEST_DIR="${1:-$SRC_DIR/build}"
 APP_NAME="Claude Badge.app"
-VERSION="0.3.1"
+VERSION="0.3.2"
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
@@ -46,8 +51,18 @@ cat > "$APP/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-# Ad-hoc signature: enough for a locally built app, no Apple developer account needed.
-codesign --force --sign - "$APP"
+IDENTITY="${CLAUDE_BADGE_SIGN_IDENTITY:-}"
+if [[ -z "$IDENTITY" ]]; then
+  IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+    | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Apple Development: .*"$/\1/p' | head -n 1)"
+fi
+if [[ -n "$IDENTITY" && "$IDENTITY" != "-" ]] && codesign --force --sign "$IDENTITY" "$APP" 2>/dev/null; then
+  echo "Signed with: $IDENTITY"
+else
+  # Ad-hoc signature: enough for a locally built app, no Apple developer account needed.
+  codesign --force --sign - "$APP"
+  echo "Signed ad hoc"
+fi
 
 mkdir -p "$DEST_DIR"
 rm -rf "$DEST_DIR/$APP_NAME"

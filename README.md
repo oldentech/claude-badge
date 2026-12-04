@@ -84,7 +84,7 @@ The installer:
 
 To update later, run `git pull` and then `./install.sh` again. Your configuration and badge positions are kept.
 
-If you use **Center on Active Pane**, switch **Claude Badge** off and on again in **System Settings > Privacy & Security > Accessibility** after every update (`./install.sh` or `brew upgrade`): the permission belongs to the previous build.
+If you use **Center on Active Pane** and the app is signed ad hoc (see [Center on Active Pane](#center-on-active-pane)), grant the Accessibility permission again after every update (`./install.sh` or `brew upgrade`).
 
 ## Configuration
 
@@ -155,7 +155,18 @@ To turn it on, right-click the badge and choose **Center on Active Pane**. macOS
 
 What it reads: the position and size of the panes in Claude Desktop's accessibility tree (the same information VoiceOver uses), about three times a second while a configured app is in front. It does not read chat or artifact text. If it cannot recognize the layout, for example after a Claude Desktop update changes it, the badge falls back to the window center.
 
-Because the app is signed ad hoc on your Mac, macOS ties the permission to the exact build. After `./install.sh` rebuilds the app, switch **Claude Badge** off and on again in the Accessibility list (or remove it with "–" and turn the option on again).
+**The permission and updates.** macOS ties the permission to the app's code signature:
+
+- If your keychain holds an **Apple Development** certificate (any free or paid Apple developer account set up in Xcode), `./install.sh` signs the app with it. The permission then survives every rebuild.
+- Otherwise the app is signed ad hoc, and macOS treats every rebuild as a new app. The Homebrew formula always signs ad hoc. After an update, Claude Badge asks for the permission again at launch. Switching the old entry off and on is not enough: remove it, then allow the new one:
+
+  ```sh
+  tccutil reset Accessibility de.oldentech.claude-badge
+  ```
+
+  Then quit and start Claude Badge, and allow it when macOS asks.
+
+To choose the signing identity yourself, set `CLAUDE_BADGE_SIGN_IDENTITY` when running `./install.sh` or `./build.sh` (`-` forces ad hoc).
 
 Claude Badge has no Dock icon. To quit it, choose **Quit Claude Badge** from the menu, or run `pkill -x ClaudeBadge`.
 
@@ -192,7 +203,7 @@ The Xcode Command Line Tools are missing. Run `xcode-select --install`, then `./
 Right-click it and choose **Reset Position**. It returns to the center of the title bar.
 
 **Center on Active Pane does nothing.**
-Check that **Claude Badge** is switched on in **System Settings > Privacy & Security > Accessibility**. After a rebuild with `./install.sh`, switch it off and on again there: the permission belongs to the previous build.
+If the menu item reads "allow in System Settings…" although **Claude Badge** is switched on in **System Settings > Privacy & Security > Accessibility**, the entry belongs to an earlier, differently signed build. Run `tccutil reset Accessibility de.oldentech.claude-badge`, restart Claude Badge and allow it again.
 
 **Configuration changes have no effect.**
 Validate the file with `python3 -m json.tool ~/.config/claude-badge/variants.json`. Errors are logged; view them with:

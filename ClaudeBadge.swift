@@ -481,6 +481,12 @@ final class Controller: NSObject, NSWindowDelegate, NSMenuDelegate {
         }
 
         refreshFrontmost(pulse: true)
+
+        // Turned on, but the permission is missing, e.g. after an update with a new ad-hoc
+        // signature: ask instead of silently centering on the window.
+        if centerOnPane, !PaneLocator.isTrusted {
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        }
     }
 
     /// Display arrangement or resolution changed: the CG-to-Cocoa conversion changed too.
