@@ -209,7 +209,7 @@ No. Claude Badge is an independent community project. See the disclaimer below.
 
 ## Contributing
 
-Issues and pull requests are welcome. Please keep the app dependency-free and in a single Swift file. Build locally with `./build.sh`, which writes to `./build/`.
+Issues and pull requests are welcome. Please keep the app dependency-free and in a single Swift file. Build locally with `./build.sh`, which writes to `./build/`. The app icon `assets/AppIcon.icns` is drawn by `scripts/make-icon.swift`; after changing the script, run `swiftc scripts/make-icon.swift -o /tmp/make-icon && /tmp/make-icon` from the repository root.
 
 ## License and disclaimer
 
