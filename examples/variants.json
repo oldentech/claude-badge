@@ -1,0 +1,9 @@
+{
+  "variants": [
+    {
+      "bundleId": "com.anthropic.claudefordesktop",
+      "name": "Claude",
+      "color": "#D97757"
+    }
+  ]
+}

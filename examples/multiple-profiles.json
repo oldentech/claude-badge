@@ -1,0 +1,19 @@
+{
+  "variants": [
+    {
+      "bundleId": "com.anthropic.claudefordesktop",
+      "name": "Claude Personal",
+      "color": "#C74B0D"
+    },
+    {
+      "bundleId": "com.example.claude.work",
+      "name": "Claude Work",
+      "color": "#203B62"
+    },
+    {
+      "bundleId": "com.example.claude.client",
+      "name": "Claude Client",
+      "color": "#5F8966"
+    }
+  ]
+}
